@@ -52,7 +52,7 @@ public class UserLockMark {
         String tContent = "";
         try {
             tContent = FileUtil.readContent(LogFile, "UTF-8");
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             Log.severe(null, "读取锁定玩家缓存时出错", e);
         }
 

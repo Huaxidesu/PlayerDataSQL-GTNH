@@ -109,5 +109,12 @@
             <systemPath>${project.basedir}/libs/ModLibs.jar</systemPath>
             <version>1.0</version>
         </dependency>
+        <!-- PlayerDataSQL 与 Pair 使用 @Getter，编译期必须提供 lombok；provided 避免打进产物 -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>1.18.32</version>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 </project>

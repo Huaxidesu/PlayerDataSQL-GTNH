@@ -111,7 +111,8 @@ public class DM_ServerUtilitiesStats extends ADataModel {
             }
 
             for (Method sMethod : sClazz.getDeclaredMethods()) {
-                if (Modifier.isStatic(sMethod.getModifiers())) continue;
+                // 静态方法同样有效：Crucible 上 StatisticsFile 的序列化入口是
+                // public static String a(Map)，按非静态过滤会全部漏掉。
                 Class<?>[] tParams = sMethod.getParameterTypes();
                 if (tParams.length != 1) continue;
 
@@ -218,12 +219,22 @@ public class DM_ServerUtilitiesStats extends ADataModel {
         }
     }
 
+    /**
+     * 静态方法必须以 null 作为调用目标
+     * <p>
+     * Crucible 上 StatisticsFile 的序列化入口是静态方法，传实例会抛 IllegalArgumentException。
+     * </p>
+     */
+    private static Object targetOf(Method pMethod, Object pInstance) {
+        return Modifier.isStatic(pMethod.getModifiers()) ? null : pInstance;
+    }
+
     private String dumpStats(Object pPlayer) {
         if (!this.mStatAccessorUsable) return "";
         try {
             Object tStats = ServerUHelper.getPlayerStats(pPlayer);
             Map<?, ?> tMap = (Map<?, ?>)ReflectHelper.get(this.field_Stats_map, tStats);
-            Object tJson = ReflectHelper.invoke(this.method_Stats_dump, tStats, tMap);
+            Object tJson = ReflectHelper.invoke(this.method_Stats_dump, targetOf(this.method_Stats_dump, tStats), tMap);
             if (tJson instanceof String) {
                 String tJsonStr = (String)tJson;
                 // 一致性校验：签名匹配到的成员若不是真正的统计缓存，序列化结果会与缓存状态矛盾，
@@ -250,7 +261,7 @@ public class DM_ServerUtilitiesStats extends ADataModel {
         try {
             Object tStats = ServerUHelper.getPlayerStats(pPlayer);
             Map<Object, Object> tTarget = (Map<Object, Object>)ReflectHelper.get(this.field_Stats_map, tStats);
-            Object tParsed = ReflectHelper.invoke(this.method_Stats_load, tStats, pJson);
+            Object tParsed = ReflectHelper.invoke(this.method_Stats_load, targetOf(this.method_Stats_load, tStats), pJson);
             if (!(tParsed instanceof Map) || tParsed == tTarget) return;
 
             Map<Object, Object> tParsedMap = (Map<Object, Object>)tParsed;
