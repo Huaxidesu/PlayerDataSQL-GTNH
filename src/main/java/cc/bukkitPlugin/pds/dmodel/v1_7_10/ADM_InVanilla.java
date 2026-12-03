@@ -115,8 +115,11 @@ public abstract class ADM_InVanilla extends DM_Minecraft {
 
     @Override
     public void restore(CPlayer pPlayer, byte[] pData) throws Exception {
+        // 空数据直接返回，不能先 cleanData：本类之外还有模组会在「身上没有装备」时
+        // 写入 0 字节（DM_Galacticraft.getData 即如此），若先清空再判空，
+        // 玩家当前的装备会在切服还原时被抹掉。
+        if (pData == null || pData.length == 0) return;
         this.cleanData(pPlayer);
-        if (pData.length == 0) return;
 
         Object tExProp = this.getOrCreateExProp(pPlayer);
         if (tExProp == null) return;
