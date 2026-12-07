@@ -3,7 +3,9 @@ package cc.bukkitPlugin.pds.user;
 import java.io.File;
 import java.io.IOException;
 import java.sql.SQLException;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 
 import org.bukkit.Bukkit;
@@ -18,7 +20,9 @@ public class UserLockMark {
 
     public static File LogFile = null;
 
-    private static HashSet<String> Locks = new HashSet<String>();
+    /** 已加锁玩家；写库在主线程之外进行，因此用并发集合 */
+    private static final Set<String> Locks =
+            Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
     public UserLockMark(PlayerDataSQL pPlugin) {
 
@@ -71,8 +75,15 @@ public class UserLockMark {
                 Locks.add(sName);
             }
         }
-        if (tAmount_L + tAmount_uL != 0)
-            Log.info("读取了 " + tAmount_L + " 个数据锁定的玩家,实际解锁了 " + tAmount_L + " 个数据锁定的玩家");
+        // 名单里的行可能早已解锁或已被删除,update 返回 false 只代表"这一行没有被改动",
+        // 不能据此断言仍然锁定,因此只陈述事实
+        if (tAmount_L != 0 && tAmount_L > tAmount_uL) {
+            Log.warn("读取了 " + tAmount_L + " 个数据锁定的玩家,实际解锁了 " + tAmount_uL + " 个,"
+                    + "其余 " + (tAmount_L - tAmount_uL) + " 个的锁定状态未变更;"
+                    + "如仍有玩家无法进入服务器,可用 pds unlock <UUID> 或 pds unlock * 手动解除");
+        } else if (tAmount_uL != 0) {
+            Log.info("读取了 " + tAmount_L + " 个数据锁定的玩家,实际解锁了 " + tAmount_uL + " 个");
+        }
     }
 
     public static boolean save() {
@@ -94,7 +105,9 @@ public class UserLockMark {
                 tSBuilder.append(sName).append("\n");
             }
 
-            if (!Locks.isEmpty()) FileUtil.writeData(LogFile, tSBuilder.toString().getBytes("UTF-8"));
+            // 集合为空时也要写空文件：否则文件会一直保留上一次的非空快照，
+            // 下次启动会照着陈旧名单去解锁，掩盖真实状态
+            FileUtil.writeData(LogFile, tSBuilder.toString().getBytes("UTF-8"));
             return true;
         } catch (IOException e) {
             Log.severe(null, "保存锁定玩家缓存时出错", e);

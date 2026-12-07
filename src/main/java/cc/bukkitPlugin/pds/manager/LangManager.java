@@ -37,6 +37,7 @@ public class LangManager extends TLangManager<PlayerDataSQL> {
         this.mConfig.addDefault("HelpCmdRunScript", "执行脚本操作玩家数据");
         this.mConfig.addDefault("HelpCmdUnlock", "执行一个或全部玩家的数据解锁操作");
         this.mConfig.addDefault("MsgDataExpection", "数据库背包数据异常,请稍候再试");
+        this.mConfig.addDefault("MsgStaleLockCleared", "§e玩家 §f%player% §e的数据锁超时，已自动清除陈旧锁并重新载入，数据可能为上一台子服的最后一次保存");
         this.mConfig.addDefault("MsgCannotLoadDataForConsole", "§c不能为控制台载入数据");
         this.mConfig.addDefault("MsgErrorOnLoadingDataWait", "§c载入数据等待期间发生错误");
         this.mConfig.addDefault("MsgCannotCopyDataForConsole", "§c不能为控制台复制数据");

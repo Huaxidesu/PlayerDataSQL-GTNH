@@ -374,6 +374,13 @@ public class UserManager extends AManager<PlayerDataSQL> implements IConfigModel
     }
 
     protected void createSaveTask0(CPlayer pPlayer) {
+        // 玩家已经离场时不再加锁：库内的 locked 标记交给退服保存处理，
+        // 否则会留下一把没人持有的锁，把该玩家永久挡在服务器外面。
+        Player tOnline = pPlayer.getPlayer();
+        if (tOnline == null || !tOnline.isOnline()) {
+            Log.debug("Skip save task for " + pPlayer.getName() + ", already offline");
+            return;
+        }
         this.lockUserData(pPlayer);
 
         Log.debug("Scheduling daily save task for user " + pPlayer + '.');

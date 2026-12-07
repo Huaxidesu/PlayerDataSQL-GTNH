@@ -13,6 +13,10 @@ public class ConfigManager extends TConfigManager<PlayerDataSQL> {
     public boolean mNoRestoreIfSQLDataNotExist = true;
     public boolean mUUIDMode = false;
     public boolean mForceUseLockData = false;
+    /** 等待数据锁解除的重试次数，每次间隔 SyncDelay tick */
+    public int mLockRetryCount = 12;
+    /** 重试用尽仍锁定且等待期间数据未变化时，清除陈旧锁并重新载入 */
+    public boolean mClearStaleLock = true;
 
     public ConfigManager(PlayerDataSQL pPlugin) {
         super(pPlugin, "1.0");
@@ -30,6 +34,13 @@ public class ConfigManager extends TConfigManager<PlayerDataSQL> {
                 "如果想使用此功能导入玩家数据,注意,数据库内一定要不存在该玩家的数据文件,并且玩家首次登录并且使用了此插件的服务器一定要有玩家的正确存档");
         this.mConfig.addDefault("Plugin.ForceUseLockData", this.mForceUseLockData, "在指定超时时间读取数据仍然锁定,使用锁定的数据还原玩家"
                 + "否则会将会以读取SQL错误为由踢出玩家");
+        this.mConfig.addDefault("Plugin.LockRetryCount", this.mLockRetryCount,
+                "等待玩家数据锁解除的重试次数,每次间隔 SyncDelay tick",
+                "超过此次数仍锁定,按 ClearStaleLock 的设定处理;128tick 间隔下 12 次约等于 12 秒");
+        this.mConfig.addDefault("Plugin.ClearStaleLock", this.mClearStaleLock,
+                "重试用尽且等待期间数据没有任何变化时,判定为陈旧数据锁并清除后重新载入",
+                "清除只写 locked 列,不改动玩家数据;若等待期间数据被其他子服改写则不会清除",
+                "设为 false 则恢复旧行为: 直接以读取SQL错误为由踢出玩家");
 
     }
 
@@ -47,6 +58,8 @@ public class ConfigManager extends TConfigManager<PlayerDataSQL> {
         this.mNoRestoreIfSQLDataNotExist = this.mConfig.getBoolean("Plugin.NoRestoreIfSQLDataNotExist", this.mNoRestoreIfSQLDataNotExist);
         this.mUUIDMode = this.mConfig.getBoolean("Plugin.UseUUID", this.mUUIDMode);
         this.mForceUseLockData = this.mConfig.getBoolean("Plugin.ForceUseLockData", this.mForceUseLockData);
+        this.mLockRetryCount = this.mConfig.getInt("Plugin.LockRetryCount", this.mLockRetryCount);
+        this.mClearStaleLock = this.mConfig.getBoolean("Plugin.ClearStaleLock", this.mClearStaleLock);
 
         this.reloadModles(pSender);
         Log.info(pSender, C("MsgConfigReloaded"));
