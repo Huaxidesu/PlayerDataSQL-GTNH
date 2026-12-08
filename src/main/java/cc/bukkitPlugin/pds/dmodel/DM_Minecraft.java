@@ -17,6 +17,7 @@ import org.bukkit.potion.PotionEffect;
 import cc.bukkitPlugin.pds.PlayerDataSQL;
 import cc.bukkitPlugin.pds.util.CPlayer;
 import cc.bukkitPlugin.pds.util.PDSNBTUtil;
+import cc.bukkitPlugin.pds.util.PDSRestoreHook;
 import cc.commons.util.FileUtil;
 //import cc.commons.util.reflect.FieldUtil;
 //import cc.commons.util.reflect.MethodUtil;
@@ -51,7 +52,10 @@ public class DM_Minecraft extends ADataModel {
 
     @Override
     public byte[] getData(CPlayer pPlayer, Map<String, byte[]> pLoadedData) throws Exception {
-        return PDSNBTUtil.compressNBT(PDSNBTUtil.getPlayerNBT(pPlayer.getPlayer()));
+        Object tNBT = PDSNBTUtil.getPlayerNBT(pPlayer.getPlayer());
+        // writeEntityToNBT 是原版方法，不写 ForgeData，需要单独补上，否则扩展属性不进库
+        PDSRestoreHook.captureForgeData(pPlayer.getPlayer(), tNBT);
+        return PDSNBTUtil.compressNBT(tNBT);
     }
 
     @Override
@@ -60,7 +64,10 @@ public class DM_Minecraft extends ADataModel {
 
         Player tPlayer = pPlayer.getPlayer();
         GameMode tMode = tPlayer.getGameMode();
-        PDSNBTUtil.setPlayerNBT(tPlayer, PDSNBTUtil.decompressNBT(pData));
+        Object tNBT = PDSNBTUtil.decompressNBT(pData);
+        PDSNBTUtil.setPlayerNBT(tPlayer, tNBT);
+        // 整份 NBT 的 ForgeData 不会随 readEntityFromNBT 生效，需要单独写回实时实体
+        PDSRestoreHook.syncForgeData(tPlayer, tNBT);
         tPlayer.setGameMode(tMode);
         
         PlayerInventory tInv = tPlayer.getInventory();

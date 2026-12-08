@@ -26,6 +26,7 @@ import cc.bukkitPlugin.pds.api.PDSAPI;
 import cc.bukkitPlugin.pds.listener.PlayerListener;
 import cc.bukkitPlugin.pds.task.DailySaveTask;
 import cc.bukkitPlugin.pds.util.CPlayer;
+import cc.bukkitPlugin.pds.util.PDSRestoreHook;
 import cc.commons.commentedyaml.CommentedYamlConfig;
 
 public class UserManager extends AManager<PlayerDataSQL> implements IConfigModel {
@@ -325,6 +326,10 @@ public class UserManager extends AManager<PlayerDataSQL> implements IConfigModel
                             new String[]{"%model%", "%player%"}, sModel.getDesc(), pUser.getOwnerName()), exp);
                 }
             }
+
+            // 全部模块写入完毕后再刷新扩展属性与派生数值：模块共用同一份 ForgeData，
+            // 提前刷新会读到尚未写完的数据
+            PDSRestoreHook.refreshRuntimeState(tPlayer);
 
             pCall.accept(true);
         } else {
