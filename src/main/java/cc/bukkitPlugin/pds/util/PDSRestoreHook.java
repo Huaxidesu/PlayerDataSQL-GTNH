@@ -38,6 +38,8 @@ public final class PDSRestoreHook {
     private static final String CLASS_EXTENDED_PROPERTIES = "net.minecraftforge.common.IExtendedEntityProperties";
     /** SpiceOfLife 中重算「食物多样性奖励的最大生命」的入口 */
     private static final String CLASS_SPICE_OF_LIFE_HANDLER = "squeek.spiceoflife.foodtracker.MaxHealthHandler";
+    /** SpiceOfLife 的进度扩展属性类名 */
+    private static final String CLASS_SPICE_OF_LIFE_HISTORY = "squeek.spiceoflife.foodtracker.FoodHistory";
 
     private static Method method_getEntityData = null;
     private static Field field_extendedProperties = null;
@@ -77,11 +79,23 @@ public final class PDSRestoreHook {
             if (tLiveMap == null || tRestoredMap == null) return;
             if (tLiveMap.isEmpty() && tRestoredMap.isEmpty()) return;
 
-            tLiveMap.clear();
+            // 逐键覆盖而不清空重建：库里的快照可能缺某些键（旧版本保存的行、
+            // 或其他模块负责的键），清空重建会把本地存档里正常的数据一并抹掉。
+            // 另外逐键取「不更差」的一份：库里的子键若比实时数据空，说明它来自一次
+            // 尚未包含该数据的历史保存，此时保留实时数据，避免用残缺快照覆盖完整数据。
+            int tApplied = 0;
+            int tKept = 0;
             for (Map.Entry<String, Object> sEntry : tRestoredMap.entrySet()) {
+                if (sEntry.getValue() == null) continue;
+                Object tCurrent = NBTUtil.invokeNBTTagCompound_get(tLive, sEntry.getKey());
+                if (isEmptyTag(sEntry.getValue()) && !isEmptyTag(tCurrent)) {
+                    tKept++;
+                    continue;
+                }
                 NBTUtil.invokeNBTTagCompound_set(tLive, sEntry.getKey(), sEntry.getValue());
+                tApplied++;
             }
-            Log.debug("同步 ForgeData 至玩家 " + pPlayer.getName() + "，键数 " + tRestoredMap.size());
+            Log.debug("同步 ForgeData 至玩家 " + pPlayer.getName() + "，覆盖键数 " + tApplied + "，保留键数 " + tKept);
         } catch (Throwable exp) {
             if (!warnedForgeData) {
                 warnedForgeData = true;
@@ -138,12 +152,57 @@ public final class PDSRestoreHook {
             return;
         }
 
-        reloadExtendedProperties(pPlayer, tNMSPlayer);
+        // 只按已知安全的目标刷新，不做通用遍历。
+        // 扩展属性的数据位置由各模组自选（星系放在根级 ExtendedInventoryGC、旅行背包放在
+        // 根级 wearable/campFireX），无法从注册名推出该传哪个子标签；一旦传错，模组会按空
+        // 数据把自己清空，下线时再写回存档即造成永久丢失（1.3.4 曾因此清空星系装备与旅行背包）。
+        // 这类数据由 Forge 在登录时按存档自行载入，本插件不介入。
+        reloadSpiceOfLifeHistory(pPlayer, tNMSPlayer);
         refreshDerivedState(pPlayer, tNMSPlayer);
     }
 
     /**
-     * 重新载入全部扩展属性
+     * 按 ForgeData 里的记录重新载入食物多样性进度。
+     *
+     * <p>只处理食物多样性：它的进度确实存放在 ForgeData 的 PlayerPersisted 下，
+     * 且该模组会自己从 PlayerPersisted 取值，传整份 ForgeData 即可。
+     * 其他模组的数据留在各自位置（多数在存档根级），由 Forge 在登录时自行载入。</p>
+     */
+    private static void reloadSpiceOfLifeHistory(Player pPlayer, Object pNMSPlayer) {
+        try {
+            Object tHistory = spiceOfLifeHistory(pNMSPlayer);
+            if (tHistory == null) return;
+            Method tLoad = findLoadMethod(tHistory.getClass());
+            if (tLoad == null) return;
+            Object tLive = getEntityData(pNMSPlayer);
+            if (tLive == null) return;
+            tLoad.invoke(tHistory, tLive);
+            invalidateCache(tHistory);
+            Log.debug("按 ForgeData 重新载入食物多样性进度（玩家 " + pPlayer.getName() + "）");
+        } catch (Throwable exp) {
+            Log.debug("重新载入食物多样性进度失败：" + exp);
+        }
+    }
+
+    /**
+     * 取玩家已注册的食物多样性扩展属性对象，未安装该模组时返回 null
+     */
+    private static Object spiceOfLifeHistory(Object pNMSPlayer) {
+        try {
+            Map<String, Object> tProperties = extendedProperties(pNMSPlayer);
+            for (Map.Entry<String, Object> sEntry : tProperties.entrySet()) {
+                if (CLASS_SPICE_OF_LIFE_HISTORY.equals(sEntry.getValue().getClass().getName())) {
+                    return sEntry.getValue();
+                }
+            }
+        } catch (Throwable ignored) {
+            // 取不到即视为无此属性
+        }
+        return null;
+    }
+
+    /**
+     * 重新载入全部扩展属性（已停用，保留实现供追溯）
      */
     private static void reloadExtendedProperties(Player pPlayer, Object pNMSPlayer) {
         try {
@@ -159,8 +218,18 @@ public final class PDSRestoreHook {
                 if (tProperty == null) continue;
                 Method tLoad = findLoadMethod(tProperty.getClass());
                 if (tLoad == null) continue;
+                // Forge 的约定是传 ForgeData 下与该属性同名的子标签，而不是整份 ForgeData：
+                // 星系（GCPlayerStats）等模组只从子标签里读自己的键，收到整份标签时读不到，
+                // 会按空数据把自己清空，随后保存再写回库就造成永久丢失。
+                // 少数模组（如食物多样性）不读子标签而自己取 PlayerPersisted，
+                // 因此子标签缺失时回退为整份标签，保持它们的行为不变。
+                Object tSub = NBTUtil.invokeNBTTagCompound_get(tLive, sEntry.getKey());
+                Object tArg = tLive;
+                if (NBTUtil.isNBTTagCompound(tSub) && !NBTUtil.getNBTTagCompoundValue(tSub).isEmpty()) {
+                    tArg = tSub;
+                }
                 try {
-                    tLoad.invoke(tProperty, tLive);
+                    tLoad.invoke(tProperty, tArg);
                     // 模组普遍把派生数值缓存在扩展属性对象里，换了数据必须让缓存失效，
                     // 否则随后的重算仍按载入前的进度计算
                     invalidateCache(tProperty);
@@ -175,6 +244,21 @@ public final class PDSRestoreHook {
         } catch (Throwable exp) {
             Log.debug("重新载入扩展属性失败：" + exp);
         }
+    }
+
+    /**
+     * 判断一个 NBT 标签是否没有实际内容（空 compound 或空 list）
+     */
+    private static boolean isEmptyTag(Object pTag) {
+        if (pTag == null) return true;
+        try {
+            if (NBTUtil.isNBTTagCompound(pTag)) {
+                return NBTUtil.getNBTTagCompoundValue(pTag).isEmpty();
+            }
+        } catch (Throwable ignored) {
+            // 判断失败时按非空处理，走正常覆盖
+        }
+        return false;
     }
 
     /**
